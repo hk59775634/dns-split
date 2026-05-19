@@ -1,0 +1,83 @@
+# DNS 分流栈 — MosDNS + AdGuard Home
+# 用法:
+#   cp .env.example .env && vim .env
+#   docker compose build
+#   docker compose up -d
+#
+# 高性能场景务必使用 host 网络（默认）；bridge 模式见下方注释。
+
+name: dns-split
+
+services:
+  adguardhome:
+    build:
+      context: .
+      dockerfile: docker/adguard/Dockerfile
+    image: ${ADGUARD_IMAGE:-dns-split/adguardhome:latest}
+    container_name: dns-split-adguard
+    restart: unless-stopped
+    network_mode: ${NETWORK_MODE:-host}
+    environment:
+      # 境外 / 干净上游（逗号分隔，支持 tls://1.1.1.1 或裸 IP）
+      REMOTE_DNS_UPSTREAMS: ${REMOTE_DNS_UPSTREAMS:-1.1.1.1}
+      REMOTE_DNS_PROTOCOL: ${REMOTE_DNS_PROTOCOL:-tls}
+      AGH_BOOTSTRAP_DNS: ${AGH_BOOTSTRAP_DNS:-1.1.1.1,8.8.8.8}
+      # Web 管理界面（0.0.0.0 便于外网/局域网配置黑白名单）
+      AGH_HTTP_ADDRESS: ${AGH_HTTP_ADDRESS:-0.0.0.0:3000}
+      AGH_DNS_BIND: ${AGH_DNS_BIND:-127.0.0.1}
+      AGH_DNS_PORT: ${AGH_DNS_PORT:-5353}
+      AGH_ADMIN_USER: ${AGH_ADMIN_USER:-admin}
+      AGH_ADMIN_PASSWORD: ${AGH_ADMIN_PASSWORD:-}
+      INIT_CONFIG: ${INIT_CONFIG:-false}
+      AGH_QUERYLOG_ENABLED: ${AGH_QUERYLOG_ENABLED:-false}
+      AGH_STATISTICS_ENABLED: ${AGH_STATISTICS_ENABLED:-false}
+      # 节点域名白名单 URL（AdGuard whitelist_filters 远程订阅）
+      AGH_WHITELIST_URL: ${AGH_WHITELIST_URL:-}
+      AGH_WHITELIST_NAME: ${AGH_WHITELIST_NAME:-Node Whitelist}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - adguard_conf:/opt/adguardhome/conf
+      - adguard_work:/opt/adguardhome/work
+    # bridge 模式时取消注释以映射 Web 端口:
+    # ports:
+    #   - "${AGH_WEB_PORT:-3000}:3000"
+
+  mosdns:
+    build:
+      context: .
+      dockerfile: docker/mosdns/Dockerfile
+    image: ${MOSDNS_IMAGE:-dns-split/mosdns:latest}
+    container_name: dns-split-mosdns
+    restart: unless-stopped
+    network_mode: ${NETWORK_MODE:-host}
+    depends_on:
+      adguardhome:
+        condition: service_started
+    environment:
+      # 国内上游 DNS（逗号分隔）
+      CN_DNS_UPSTREAMS: ${CN_DNS_UPSTREAMS:-180.76.76.76,223.5.5.5}
+      CN_DNS_PROTOCOL: ${CN_DNS_PROTOCOL:-udp}
+      # MosDNS 回落到 AdGuard（host 网络用 127.0.0.1:5353）
+      MOSDNS_ADGUARD_ADDR: ${MOSDNS_ADGUARD_ADDR:-127.0.0.1:5353}
+      MOSDNS_LISTEN: ${MOSDNS_LISTEN:-:53}
+      MOSDNS_CACHE_SIZE: ${MOSDNS_CACHE_SIZE:-500000}
+      MOSDNS_LAZY_CACHE_TTL: ${MOSDNS_LAZY_CACHE_TTL:-604800}
+      GEOIP_URL: ${GEOIP_URL:-https://raw.githubusercontent.com/Loyalsoldier/geoip/release/text/cn.txt}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - mosdns_data:/etc/mosdns
+    # bridge 模式示例（需同时改 MOSDNS_ADGUARD_ADDR=adguardhome:5353）:
+    # networks: [dns-split]
+    # ports:
+    #   - "53:53/udp"
+    #   - "53:53/tcp"
+
+volumes:
+  mosdns_data:
+  adguard_conf:
+  adguard_work:
+
+# bridge 模式网络（取消注释 mosdns/adguard 的 networks 段后启用）:
+# networks:
+#   dns-split:
+#     driver: bridge

@@ -1,0 +1,6 @@
+# 拦截 DoH 服务器，防止绕过 DNS 过滤
+127.0.0.1 dns.quad9.net
+127.0.0.1 dns.google
+127.0.0.1 cloudflare-dns.com
+# 拦截所有非白名单的 DNS 请求
+||*^

@@ -1,0 +1,245 @@
+# =============================================================================
+# AdGuard Home — 后置干净 DNS（零磁盘 I/O 模式）
+# 监听: 127.0.0.1:5353（仅接受 MosDNS 回落流量）
+# 管理界面: http://127.0.0.1:3000
+# =============================================================================
+# 默认管理员: admin / dns-admin-change-me（部署后请立即修改）
+# =============================================================================
+
+http:
+  pprof:
+    port: 6060
+    enabled: false
+  doh:
+    routes:
+      - GET /dns-query
+      - POST /dns-query
+      - GET /dns-query/{ClientID}
+      - POST /dns-query/{ClientID}
+    insecure_enabled: false
+  address: 127.0.0.1:3000
+  session_ttl: 720h
+
+users:
+  - name: admin
+    password: $2a$10$0t1hQYbIy7ECeqCcvFB.TOY3sJqF30VXp4/8wj8sRrUYHg9T6wE8G
+
+auth_attempts: 5
+block_auth_min: 15
+http_proxy: ""
+language: zh-cn
+theme: auto
+
+dns:
+  bind_hosts:
+    - 127.0.0.1
+  port: 5353
+  anonymize_client_ip: false
+
+  # MosDNS 从本机转发，需放开限速（默认 20 QPS 会导致回落失败）
+  ratelimit: 0
+  ratelimit_subnet_len_ipv4: 24
+  ratelimit_subnet_len_ipv6: 56
+  ratelimit_whitelist:
+    - 127.0.0.1
+
+  refuse_any: true
+
+  # 干净、无污染境外上游（DoH/DoT，并发竞速）
+  # 若需经本地代理出站，可在对应 upstream 增加 socks5 字段（见 deploy.sh 注释）
+  upstream_dns:
+    - tls://1.1.1.1
+    - tls://8.8.8.8
+    - https://dns.google/dns-query
+    - https://cloudflare-dns.com/dns-query
+
+  upstream_dns_file: ""
+  bootstrap_dns:
+    - 1.1.1.1
+    - 8.8.8.8
+    - 223.5.5.5
+
+  fallback_dns:
+    - tls://9.9.9.9
+
+  upstream_mode: parallel
+  fastest_timeout: 2s
+  upstream_timeout: 10s
+
+  allowed_clients: []
+  disallowed_clients: []
+  blocked_hosts:
+    - version.bind
+    - id.server
+    - hostname.bind
+
+  trusted_proxies:
+    - 127.0.0.0/8
+    - ::1/128
+
+  # 大容量 DNS 缓存（字节），支撑高 QPS 回落查询
+  cache_enabled: true
+  cache_size: 67108864
+  cache_ttl_min: 0
+  cache_ttl_max: 0
+  cache_optimistic: true
+  cache_optimistic_answer_ttl: 30s
+  cache_optimistic_max_age: 12h
+
+  aaaa_disabled: false
+  enable_dnssec: false
+  edns_client_subnet:
+    custom_ip: ""
+    enabled: false
+    use_custom: false
+
+  max_goroutines: 2000
+  handle_ddr: true
+  bootstrap_prefer_ipv6: false
+  private_networks: []
+  use_private_ptr_resolvers: false
+  local_ptr_upstreams: []
+  use_dns64: false
+  dns64_prefixes: []
+  serve_http3: false
+  use_http3_upstreams: false
+  serve_plain_dns: true
+  hostsfile_enabled: false
+  pending_requests:
+    enabled: true
+
+tls:
+  enabled: false
+  server_name: ""
+  force_https: false
+  port_https: 443
+  port_dns_over_tls: 853
+  port_dns_over_quic: 853
+  port_dnscrypt: 0
+  dnscrypt_config_file: ""
+  certificate_chain: ""
+  private_key: ""
+  certificate_path: ""
+  private_key_path: ""
+  strict_sni_check: false
+
+# ---------------------------------------------------------------------------
+# 零 I/O：彻底关闭查询日志与统计写盘
+# ---------------------------------------------------------------------------
+querylog:
+  dir_path: ""
+  ignored: []
+  interval: 24h
+  size_memory: 0
+  enabled: false
+  ignored_enabled: false
+  file_enabled: false
+
+statistics:
+  dir_path: ""
+  ignored: []
+  interval: 24h
+  enabled: false
+  ignored_enabled: false
+
+# ---------------------------------------------------------------------------
+# 域名过滤（白名单/黑名单）；规则缓存在 work 目录，不写 querylog
+# 自定义规则见 user_rules 或下方 filters URL
+# ---------------------------------------------------------------------------
+filters:
+  - enabled: true
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt
+    name: AdGuard DNS filter
+    id: 1
+  - enabled: false
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_2.txt
+    name: AdAway Default Blocklist
+    id: 2
+
+whitelist_filters: []
+
+user_rules:
+  - '@@||localhost^$dnsrewrite=NOERROR'
+  # 在此追加自定义拦截/放行规则，例如:
+  # - '||ads.example.com^'
+  # - '@@||cdn.example.com^'
+
+dhcp:
+  enabled: false
+  interface_name: ""
+  local_domain_name: lan
+  dhcpv4:
+    gateway_ip: ""
+    subnet_mask: ""
+    range_start: ""
+    range_end: ""
+    lease_duration: 86400
+    icmp_timeout_msec: 1000
+    options: []
+  dhcpv6:
+    range_start: ""
+    lease_duration: 86400
+    ra_slaac_only: false
+    ra_allow_slaac: false
+
+filtering:
+  blocking_ipv4: ""
+  blocking_ipv6: ""
+  blocked_services:
+    schedule:
+      time_zone: UTC
+    ids: []
+  protection_disabled_until: null
+  safe_search:
+    enabled: false
+    bing: true
+    duckduckgo: true
+    ecosia: true
+    google: true
+    pixabay: true
+    yandex: true
+    youtube: true
+  blocking_mode: default
+  parental_block_host: family-block.dns.adguard.com
+  safebrowsing_block_host: standard-block.dns.adguard.com
+  rewrites: []
+  safe_fs_patterns:
+    - /opt/adguardhome/work/userfilters/*
+  safebrowsing_cache_size: 1048576
+  safesearch_cache_size: 1048576
+  parental_cache_size: 1048576
+  cache_time: 30
+  filters_update_interval: 24
+  blocked_response_ttl: 10
+  filtering_enabled: true
+  rewrites_enabled: true
+  parental_enabled: false
+  safebrowsing_enabled: false
+  protection_enabled: true
+
+clients:
+  runtime_sources:
+    whois: false
+    arp: false
+    rdns: false
+    dhcp: false
+    hosts: false
+  persistent: []
+
+# 关闭应用日志写盘
+log:
+  enabled: false
+  file: ""
+  max_backups: 0
+  max_size: 100
+  max_age: 3
+  compress: false
+  local_time: false
+  verbose: false
+
+os:
+  group: ""
+  user: ""
+  rlimit_nofile: 0
+
+schema_version: 34

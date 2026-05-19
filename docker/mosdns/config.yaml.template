@@ -1,0 +1,70 @@
+# MosDNS v5 — 由 entrypoint 根据环境变量渲染
+log:
+  level: ${MOSDNS_LOG_LEVEL}
+  production: true
+
+plugins:
+  - tag: cn_ip
+    type: ip_set
+    args:
+      files:
+        - /etc/mosdns/geoip_cn.txt
+
+  - tag: memo_cache
+    type: cache
+    args:
+      size: ${MOSDNS_CACHE_SIZE}
+      lazy_cache_ttl: ${MOSDNS_LAZY_CACHE_TTL}
+      dump_file: /etc/mosdns/cache.dump
+      dump_interval: ${MOSDNS_DUMP_INTERVAL}
+
+  - tag: forward_cn
+    type: forward
+    args:
+      concurrent: ${MOSDNS_CN_CONCURRENT}
+      upstreams:
+${MOSDNS_CN_UPSTREAMS_YAML}
+
+  - tag: forward_adguard
+    type: forward
+    args:
+      concurrent: 1
+      upstreams:
+        - addr: udp://${MOSDNS_ADGUARD_ADDR}
+
+  - tag: has_resp_sequence
+    type: sequence
+    args:
+      - matches: has_resp
+        exec: accept
+
+  - tag: cn_dns_ip_check
+    type: sequence
+    args:
+      - exec: prefer_ipv4
+      - exec: $forward_cn
+      - matches: resp_ip $cn_ip
+        exec: accept
+      - exec: drop_resp
+
+  - tag: main_sequence
+    type: sequence
+    args:
+      - exec: $memo_cache
+      - exec: jump has_resp_sequence
+      - exec: $cn_dns_ip_check
+      - exec: jump has_resp_sequence
+      - exec: $forward_adguard
+      - exec: jump has_resp_sequence
+
+  - tag: udp_server
+    type: udp_server
+    args:
+      entry: main_sequence
+      listen: "${MOSDNS_LISTEN}"
+
+  - tag: tcp_server
+    type: tcp_server
+    args:
+      entry: main_sequence
+      listen: "${MOSDNS_LISTEN}"
